@@ -68,3 +68,8 @@ node --test tests/nui.test.cjs
 ```
 
 These tests simulate FiveM natives and browser callbacks. For an in-game check, set a waypoint from a filtered list, reopen the directory and press Esc. Confirm that the waypoint stays in place and that restarting the resource leaves one marker per location.
+
+<p align="center">
+  <a href="https://github.com/jonathan0626#fivem-scripts"><picture><source media="(max-width: 720px)" srcset="./docs/images/j-tech/all-mobile.svg"><img width="100%" src="./docs/images/j-tech/all.svg" alt="J-Tech Scripts — All 12 FiveM scripts"></picture></a><br>
+  <a href="https://github.com/jonathan0626/jonathan_tp"><picture><source media="(max-width: 720px)" srcset="./docs/images/j-tech/tp-mobile.svg"><img width="33.33%" src="./docs/images/j-tech/tp.svg" alt="Transit Gates — Routes and access"></picture></a><a href="https://github.com/jonathan0626/jonathan_bike"><picture><source media="(max-width: 720px)" srcset="./docs/images/j-tech/bike-mobile.svg"><img width="33.33%" src="./docs/images/j-tech/bike.svg" alt="Portable Bikes — Vehicle durability"></picture></a><a href="https://github.com/jonathan0626/jonathan_object"><picture><source media="(max-width: 720px)" srcset="./docs/images/j-tech/object-mobile.svg"><img width="33.33%" src="./docs/images/j-tech/object.svg" alt="World Objects — Props and prompts"></picture></a>
+</p>
