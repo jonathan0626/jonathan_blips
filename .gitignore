@@ -1,0 +1,9 @@
+/server/
+*.cfg
+.env
+.env.*
+*.zip
+*.rar
+*.bak
+Thumbs.db
+.DS_Store
