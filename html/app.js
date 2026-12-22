@@ -11,10 +11,19 @@ const bearings = ['北', '東北', '東', '東南', '南', '西南', '西', '西
 let view;
 
 async function post(route, data) {
-  const response = await fetch('https://' + GetParentResourceName() + '/' + route, {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)
-  });
-  if (!response.ok || !(await response.json()).ok) throw new Error(route);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetch('https://' + GetParentResourceName() + '/' + route, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(data), signal: controller.signal
+    });
+    const result = await response.json();
+    if (!response.ok || !result?.ok) throw new Error(route);
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function formatDistance(metres) {
@@ -26,7 +35,7 @@ function locate(player, place) {
   const north = place.y - player.y;
   const metres = Math.hypot(east, north);
   const direction = Math.round(Math.atan2(east, north) * 4 / Math.PI);
-  return {...place, metres, bearing: metres < 1 ? '目前位置' : bearings[(direction + 8) % 8] + '方'};
+  return {metres, bearing: metres < 1 ? '目前位置' : bearings[(direction + 8) % 8] + '方'};
 }
 
 // Use one scale for both axes. Categories never change the spatial reference.
@@ -105,11 +114,14 @@ function press(button, active) {
 }
 
 function select(place, reveal = false) {
-  view.selected = place;
-  for (const entry of view.entries) {
-    press(entry.row, entry === place);
-    press(entry.pin, entry === place);
+  if (!view || view.pending || view.closing) return;
+  if (view.selected && view.selected !== place) {
+    press(view.selected.row, false);
+    press(view.selected.pin, false);
   }
+  view.selected = place;
+  press(place.row, true);
+  press(place.pin, true);
   if (reveal) place.row.scrollIntoView({block:'nearest'});
   el('line').setAttribute('x2', place.point.left);
   el('line').setAttribute('y2', place.point.top);
@@ -119,6 +131,8 @@ function select(place, reveal = false) {
 }
 
 function filter(category) {
+  if (!view || view.pending || view.closing) return;
+  view.category = category;
   const visible = view.entries.filter(p => !category || p.category === category);
   for (const [key, button] of view.filters) press(button, key === category);
   el('places').replaceChildren(...visible.map(p => p.row));
@@ -153,22 +167,23 @@ function layoutPins() {
   }
 }
 
-function entry(place, projection) {
+function entry(place) {
   const row = node('button', 'place');
   const badge = node('span', 'icon');
   const pin = node('button', 'marker');
-  const point = projection(place);
+  const range = node('span', 'range');
   const tone = colors.get(place.icon) ?? colors.get('pin');
   badge.style.setProperty('--tone', tone);
   badge.style.setProperty('--wash', tone + '19');
   badge.append(icon(place.icon));
-  row.append(badge, node('span', 'name', place.title), node('span', 'range', formatDistance(place.metres)));
+  row.append(badge, node('span', 'name', place.title), range);
   pin.style.setProperty('--tone', tone);
   pin.setAttribute('aria-label', place.title);
   pin.title = place.title;
   pin.append(icon(place.icon));
-  position(pin, point);
-  const item = {...place, row, pin, point};
+  press(row, false);
+  press(pin, false);
+  const item = {...place, row, pin, range};
   row.addEventListener('click', () => select(item));
   pin.addEventListener('click', () => select(item, true));
   return item;
@@ -181,36 +196,80 @@ function resize() {
   }
 }
 
-function show(data) {
-  const {id, player, items} = data;
-  if (!Number.isSafeInteger(id) || !Number.isFinite(player?.x) || !Number.isFinite(player.y) ||
-      !Array.isArray(items) || !items.length || !items.every(item => item &&
-        Number.isSafeInteger(item.index) && typeof item.category === 'string' && item.category &&
-        typeof item.title === 'string' && Number.isFinite(item.x) && Number.isFinite(item.y))) return;
-  const projectPoint = project(player, items);
+function validPosition(player) {
+  return Number.isFinite(player?.x) && Number.isFinite(player.y);
+}
+
+// Reuse buttons and their original config indices when the order changes.
+function updatePosition(player) {
+  const focus = document.activeElement;
+  const projectPoint = project(player, view.entries);
   const origin = projectPoint(player);
+  view.origin = origin;
   position(el('player'), origin);
   position(el('rings'), origin);
   el('line').setAttribute('x1', origin.left);
   el('line').setAttribute('y1', origin.top);
+  for (const place of view.entries) {
+    Object.assign(place, locate(player, place));
+    place.range.textContent = formatDistance(place.metres);
+    place.point = projectPoint(place);
+    position(place.pin, place.point);
+  }
+  view.entries.sort((a,b) => a.metres - b.metres || a.index - b.index);
+  filter(view.category);
+  if (focus && view.visible.some(p => p.row === focus || p.pin === focus)) {
+    focus.focus({preventScroll:true});
+  }
+}
 
+function show(data) {
+  const {id, player, items} = data;
+  if (!Number.isSafeInteger(id) || !validPosition(player) ||
+      !Array.isArray(items) || !items.length || !items.every(item => item &&
+        Number.isSafeInteger(item.index) && typeof item.category === 'string' && item.category &&
+        typeof item.title === 'string' && validPosition(item))) return;
   const filters = new Map();
   for (const category of new Set(['', ...items.map(p => p.category)])) {
     const button = node('button', '', category || '全部');
     button.addEventListener('click', () => filter(category));
     filters.set(category, button);
   }
-  const entries = items.map(p => locate(player, p))
-    .sort((a,b) => a.metres - b.metres || a.index - b.index)
-    .map(place => entry(place, projectPoint));
-  view = {id, entries, filters, origin, pending:false};
+  view = {
+    id, entries:items.map(entry), filters, category:'',
+    pending:false, closing:false, refreshing:false
+  };
   el('filters').replaceChildren(...filters.values());
   el('filters').scrollLeft = 0;
-  el('go').disabled = false;
+  el('refresh').disabled = el('go').disabled = false;
   panel.hidden = false;
   resize();
-  filter('');
+  updatePosition(player);
   post('rendered', {id}).catch(() => {});
+}
+
+async function refresh() {
+  if (!view || view.closing || view.pending || view.refreshing) return;
+  const session = view;
+  session.refreshing = el('refresh').disabled = true;
+  try {
+    const {player} = await post('position', {id: session.id});
+    if (session !== view || session.closing || session.pending) return;
+    if (!validPosition(player)) throw new Error('Invalid position');
+    updatePosition(player);
+  } catch {
+    if (session === view && !session.closing && !session.pending) {
+      el('distance').textContent = '更新失敗，請再試一次。';
+    }
+  } finally {
+    if (session === view) session.refreshing = el('refresh').disabled = false;
+  }
+}
+
+function hide(id) {
+  if (view?.id !== id) return;
+  view = undefined;
+  panel.hidden = true;
 }
 
 async function request(action) {
@@ -224,34 +283,38 @@ async function request(action) {
   } else session.closing = true;
   try {
     await post(action, data);
+    hide(session.id);
   } catch {
     if (session !== view) return;
-    session.closing = session.pending = false;
-    el('go').disabled = false;
+    if (action === 'waypoint') session.pending = false;
+    else session.closing = false;
+    el('go').disabled = session.pending || session.closing;
+    if (session.closing) return;
     el('distance').textContent = '操作失敗，請再試一次。';
   }
 }
 
+el('refresh').addEventListener('click', refresh);
 el('exit').addEventListener('click', () => request('close'));
 el('go').addEventListener('click', () => request('waypoint'));
 document.addEventListener('keydown', e => {
   if (!view || e.repeat || e.isComposing) return;
-  if (e.key === 'Escape') request('close');
+  if (e.key === 'Escape') return request('close');
+  if (view.closing || view.pending) return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'r' || e.key === 'R') return refresh();
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   e.preventDefault();
-  const options = [...el('places').children];
+  const options = view.visible;
   const offset = e.key === 'ArrowDown' ? 1 : -1;
-  const index = (options.indexOf(view.selected.row) + offset + options.length) % options.length;
-  options[index].click();
-  options[index].focus();
+  const index = (options.indexOf(view.selected) + offset + options.length) % options.length;
+  select(options[index], true);
+  options[index].row.focus();
 });
 window.addEventListener('resize', resize);
 window.addEventListener('message', ({data}) => {
   if (data?.action === 'show') show(data);
-  if (data?.action === 'close') {
-    view = undefined;
-    panel.hidden = true;
-  }
+  if (data?.action === 'close') hide(data.id);
 });
 
 function ready(retries = 3) {

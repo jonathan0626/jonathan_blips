@@ -55,13 +55,14 @@ local function boot(edit)
     if edit then edit(m.config, m) end
     assert(loadfile('client/main.lua', 't', env))()
     function m.call(name, data)
-        local reply
+        local reply, player
         m.callbacks[name](data, function(result)
             assert(reply == nil and type(result.ok) == 'boolean')
             reply = result.ok
+            player = result.player
         end)
         assert(reply ~= nil, 'Missing callback reply')
-        return reply
+        return reply, player
     end
     return m
 end
@@ -163,4 +164,23 @@ check(next(empty.commands) == nil and #empty.map == 0, 'empty catalogue')
 local failure = boot(function(_, mock) mock.failCreation = true end)
 failure.commands.blips()
 check(#failure.map == 5 and failure.frame.items[1].index == 2, 'creation failure isolated')
+local moving = boot()
+moving.commands.blips()
+local view = { id = moving.frame.id }
+check(not moving.call('position', view), 'no refresh before focus')
+moving.call('rendered', view)
+moving.player = vector3(310, -52, 9)
+local ok, point = moving.call('position', {id = view.id, x = 900, y = 900})
+check(ok and point.x == 310 and point.y == -52 and point.z == nil, 'use live client position only')
+check(#moving.focus == 1 and #moving.map == 6 and #moving.routes == 0, 'refresh does not reset focus, map or GPS')
+moving.player = vector3(0/0, 0, 0)
+check(not moving.call('position', view), 'reject unavailable position')
+moving.call('close', view)
+check(moving.frame.id == view.id, 'close is addressed to the active view')
+moving.commands.blips()
+check(moving.frame.action == 'close', 'invalid position does not open a broken directory')
+moving.player = vector3(0, 5, 1)
+moving.commands.blips()
+moving.call('rendered', {id = moving.frame.id})
+check(not moving.call('position', view), 'stale view cannot read position')
 print(('%d blip checks passed'):format(checks))

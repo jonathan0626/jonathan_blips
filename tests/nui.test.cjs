@@ -25,6 +25,7 @@ function element() {
 }
 
 function ui(onPost = () => true) {
+  const timers = new Set();
   const calls = [], nodes = {}, window = element(), document = element();
   for (const [tag,id] of asset('index.html').matchAll(/<[^>]*?\bid="([^"]+)"[^>]*>/g)) {
     nodes[id] = Object.assign(element(), {hidden: /\bhidden\b/.test(tag)});
@@ -32,19 +33,26 @@ function ui(onPost = () => true) {
   document.getElementById = id => nodes[id];
   document.createElement = document.createElementNS = element;
   runInNewContext(asset('app.js'), {
-    document, window,
+    document, window, AbortController,
+    setTimeout(fn, ms) {
+      const timer = {fn, ms};
+      timers.add(timer);
+      return timer;
+    },
+    clearTimeout(timer) { timers.delete(timer); },
     GetParentResourceName: () => 'my_places',
     async fetch(url, options) {
       assert.equal(options.method, 'POST');
       const route = url.replace('https://my_places/','');
       calls.push([route, JSON.parse(options.body)]);
-      return {ok:true, json:async () => ({ok:await onPost(route)})};
+      const result = await onPost(route, options.signal);
+      return {ok:true, json:async () => typeof result === 'boolean' ? {ok:result} : result};
     }
   });
   const send = data => window.emit('message',{data});
   const show = (items = places, id = 10) => send({action:'show', id, items, player:{x:0,y:0}});
   const key = key => document.emit('keydown',{key});
-  return {calls, nodes, send, show, key, window};
+  return {calls, nodes, send, show, key, window, timers};
 }
 
 test('waits for a complete snapshot before acknowledging focus', () => {
@@ -81,7 +89,7 @@ test('pin and list selections share a destination, Escape leaves GPS alone', () 
   assert.equal(nodes.distance.textContent,'西方 · 80 m');
   key('Escape');
   key('Escape');
-  send({action:'close'});
+  send({action:'close',id:10});
   key('Escape');
   assert.ok(nodes.panel.hidden);
   assert.deepEqual(calls.slice(2),[['close',{id:10}]]);
@@ -142,4 +150,110 @@ test('an old callback cannot unlock a pending request in a new view', async () =
   fail(false);
   await new Promise(setImmediate);
   assert.equal(nodes.go.disabled,false);
+});
+
+test('refresh sorts in place and preserves the category, selected pin and original GPS index', async () => {
+  const {nodes, show, key, calls} = ui(route => route === 'position'
+    ? {ok:true, player:{x:0, y:70}} : true);
+  show();
+  nodes.filters.children[2].click();
+  const row = nodes.places.children[1];
+  row.click();
+  key('r');
+  nodes.refresh.click();
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.slice(2), [['position',{id:10}]]);
+  assert.equal(nodes.places.children.length,2);
+  assert.equal(nodes.places.children[1],row);
+  assert.equal(row['aria-pressed'],'true');
+  assert.equal(nodes.distance.textContent,'西南方 · 106 m');
+  assert.equal(nodes.places.children[0].children[2].textContent,'10 m');
+  assert.ok(nodes.line.y1 < nodes.line.y2);
+  assert.ok(nodes.line.x1 > nodes.line.x2);
+  nodes.go.click();
+  assert.deepEqual(calls.at(-1),['waypoint',{id:10,index:12}]);
+});
+
+test('moving towards a different destination updates the bearing while the nearest row changes', async () => {
+  const {nodes, show, key} = ui(route => route === 'position'
+    ? {ok:true, player:{x:2995,y:0}} : true);
+  show();
+  const selected = nodes.places.children[0];
+  key('R');
+  await new Promise(setImmediate);
+  assert.equal(nodes.places.children[0].children[1].textContent, '碼頭');
+  assert.equal(nodes.places.children[1], selected);
+  assert.equal(nodes.target.textContent, '餐廳');
+  assert.equal(nodes.distance.textContent, '西方 · 3.0 km');
+});
+
+test('an old close and delayed refresh cannot change a new directory', async () => {
+  let resolve;
+  const {nodes, show, send} = ui(route => route === 'position' ? new Promise(r => {resolve=r;}) : true);
+  show();
+  nodes.refresh.click();
+  show(places,11);
+  send({action:'close', id:10});
+  resolve({ok:true, player:{x:0, y:60}});
+  await new Promise(setImmediate);
+  assert.equal(nodes.panel.hidden,false);
+  assert.equal(nodes.refresh.disabled,false);
+  assert.equal(nodes.distance.textContent,'北方 · 60 m');
+});
+
+test('an invalid refresh keeps the current route and can be retried', async () => {
+  const {nodes,show} = ui(() => ({ok:true, player:{x:null, y:10}}));
+  show();
+  const first = nodes.places.children[0];
+  nodes.refresh.click();
+  await new Promise(setImmediate);
+  assert.equal(nodes.places.children[0], first);
+  assert.equal(nodes.refresh.disabled, false);
+  assert.match(nodes.distance.textContent,/更新失敗/);
+});
+
+test('a failed close cannot re-enable a waypoint that is still pending', async () => {
+  let finish;
+  const {show,nodes,key,calls} = ui(route => route === 'waypoint'
+    ? new Promise(resolve => {finish=resolve;}) : route !== 'close');
+  show();
+  nodes.go.click();
+  key('Escape');
+  await new Promise(setImmediate);
+  key('ArrowDown');
+  nodes.filters.children[1].click();
+  nodes.go.click();
+  assert.equal(nodes.go.disabled,true);
+  assert.equal(nodes.target.textContent,'餐廳');
+  assert.equal(calls.filter(([action])=>action==='waypoint').length,1);
+  finish(false);
+  await new Promise(setImmediate);
+  assert.equal(nodes.go.disabled,false);
+});
+
+test('a stalled callback expires and lets the player retry or close', async () => {
+  for (const action of ['position','waypoint','close']) {
+    let stall = true;
+    const {nodes,show,timers,calls} = ui((route,signal) => {
+      if (!stall || route !== action) return true;
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    });
+    show();
+    const button = nodes[{position:'refresh', waypoint:'go', close:'exit'}[action]];
+    button.click();
+    await new Promise(setImmediate);
+    assert.equal(timers.size,1);
+    const [timer] = timers;
+    assert.equal(timer.ms,5000);
+    timer.fn();
+    await new Promise(setImmediate);
+    assert.equal(timers.size,0);
+    assert.equal(button.disabled || false,false);
+    assert.match(nodes.distance.textContent,/失敗/);
+    stall = false;
+    nodes.exit.click();
+    await new Promise(setImmediate);
+    assert.deepEqual(calls.at(-1),['close',{id:10}]);
+    assert.equal(nodes.panel.hidden,true);
+  }
 });

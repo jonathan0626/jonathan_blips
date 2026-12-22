@@ -39,8 +39,10 @@ header, nav, button, .meta, footer, .legend { display: flex; align-items: center
 header { gap: 12px; padding: 19px var(--pad) 14px; }
 .brand { color: var(--blue); width: 31px; height: 31px; }
 h1 { margin: 0; font-size: 23px; letter-spacing: .06em; }
-#exit { margin-left: auto; gap: 10px; padding: 6px; border-radius: 9px; color: var(--muted); }
-#exit:hover { color: white; background: #ffffff0d; }
+#refresh, #exit { gap: 8px; padding: 6px; border-radius: 9px; color: var(--muted); }
+#refresh { margin-left: auto; color: var(--blue); font-size: 14px; }
+#refresh svg { width: 17px; height: 17px; }
+#refresh:hover, #exit:hover { color: white; background: #ffffff0d; }
 kbd { font: 500 13px "Segoe UI", sans-serif; padding: 2px 6px 3px; border: 1px solid #94b6e154; border-radius: 6px; }
 nav {
   gap: 7px; padding: 0 var(--pad) 16px;
@@ -170,6 +172,8 @@ footer { padding: 17px var(--pad) 20px; justify-content: space-between; gap: 12p
   #distance { font-size: 13px; }
 }
 @media (max-width: 380px) {
+  header { gap: 7px; }
+  #exit kbd { display: none; }
   .place { padding-inline: 6px; }
   nav button { font-size: 13px; padding-inline: 9px; }
   .range { font-size: 12px; }
@@ -182,4 +186,9 @@ footer { padding: 17px var(--pad) 20px; justify-content: space-between; gap: 12p
   header, footer { padding-block: 7px; }
   nav { padding-bottom: 7px; }
   .content { padding-block: 8px; }
+}
+@media (max-width: 520px) {
+  #refresh kbd { display: none; }
+  #refresh, #exit { min-height: 40px; }
+  #exit { min-width: 40px; justify-content: center; }
 }
