@@ -57,18 +57,26 @@ local function close()
     if not previous then return end
     session = nil
     if previous.focused then SetNuiFocus(false, false) end
-    SendNUIMessage({ action = 'close' })
+    SendNUIMessage({ action = 'close', id = previous.id })
+end
+
+local function position()
+    local player = GetEntityCoords(PlayerPedId())
+    if player and finite(player.x) and finite(player.y) then
+        return { x = player.x, y = player.y }
+    end
 end
 
 local function show()
     if stopped or #items == 0 then return end
+    local player = position()
+    if not player then return end
     serial = serial % 0x7fffffff + 1
-    local player = GetEntityCoords(PlayerPedId())
     local active = { id = serial }
     session = active
     SendNUIMessage({
         action = 'show', id = active.id, items = items,
-        player = { x = player.x, y = player.y },
+        player = player,
     })
     -- Never take keyboard or mouse focus before this view has rendered.
     SetTimeout(5000, function()
@@ -86,8 +94,11 @@ end)
 
 local function bind(action, handler)
     RegisterNUICallback(action, function(data, cb)
-        local valid = session and type(data) == 'table' and data.id == session.id
-        cb({ ok = valid and handler(data) or false })
+        if not session or type(data) ~= 'table' or data.id ~= session.id then
+            return cb({ ok = false })
+        end
+        local ok, player = handler(data)
+        cb({ ok = ok, player = player })
     end)
 end
 
@@ -102,6 +113,13 @@ end)
 bind('close', function()
     close()
     return true
+end)
+
+-- Sample only when requested. Keep the active session and its map handles.
+bind('position', function()
+    if not session.focused then return false end
+    local player = position()
+    return player ~= nil, player
 end)
 
 bind('waypoint', function(data)

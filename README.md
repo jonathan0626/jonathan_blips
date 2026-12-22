@@ -30,10 +30,13 @@ Six locations, one client-side resource. Open `/blips` to browse nearby places b
 | Open the directory | `/blips` |
 | Filter places | Choose a category or **全部** for all locations |
 | Select a destination | Click a row or pin, or use <kbd>↑</kbd> and <kbd>↓</kbd> |
+| Recalculate from your current position | <kbd>R</kbd> or **更新位置** |
 | Set the GPS waypoint | **設定導航** |
 | Close and keep the current waypoint | <kbd>Esc</kbd> or **×** |
 
-Distances and compass directions use your position when the directory opens. Reopen it after moving to refresh the list. The diagram shows straight-line bearings. Narrow windows keep the list and controls in view by hiding the diagram.
+**Moving while the directory is open?** Press <kbd>R</kbd> to update the straight-line distances, compass directions and diagram. The list sorts nearest first, keeping your category and destination selected even when another place moves to the top. Only **設定導航** changes the GPS waypoint.
+
+The client reads your position on open and on request, with no background polling. Narrow windows hide the diagram and keep the list and controls in view. If an action times out after five seconds, you can retry or close the directory.
 
 ## Configure
 
@@ -67,7 +70,7 @@ lua5.4 tests/run.lua
 node --test tests/nui.test.cjs
 ```
 
-These tests simulate FiveM natives and browser callbacks. For an in-game check, set a waypoint from a filtered list, reopen the directory and press Esc. Confirm that the waypoint stays in place and that restarting the resource leaves one marker per location.
+These tests simulate FiveM natives and browser callbacks, including delayed messages and lost responses. For an in-game check, select a filtered destination as a passenger, then press <kbd>R</kbd> after moving. Check that the same destination is selected and the distance updates. Set the waypoint, reopen the directory and press Esc. Confirm that the waypoint stays in place and that restarting the resource leaves one marker per location.
 
 <p align="center">
   <a href="https://github.com/jonathan0626#fivem-scripts"><picture><source media="(max-width: 720px)" srcset="./docs/images/j-tech/all-mobile.svg"><img width="100%" src="./docs/images/j-tech/all.svg" alt="J-Tech Scripts — All 12 FiveM scripts"></picture></a><br>
