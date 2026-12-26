@@ -80,6 +80,33 @@ test('filters preserve the original index and never send coordinates', () => {
   assert.deepEqual(calls.slice(2),[['waypoint',{id:10,index:7}]]);
 });
 
+test('a delayed startup retry cannot reset an active directory', async () => {
+  const {nodes, show, calls, timers} = ui(route => route !== 'ready');
+  await new Promise(setImmediate);
+  const [retry] = timers;
+  show();
+  nodes.filters.children[1].click();
+  retry.fn();
+  nodes.go.click();
+  assert.deepEqual(calls, [['ready',{}], ['rendered',{id:10}], ['waypoint',{id:10,index:7}]]);
+});
+
+test('detached rows, pins and old filters cannot redirect a new waypoint', () => {
+  const {nodes, show, calls} = ui();
+  show();
+  const pin = nodes.pins.children.find(n => n.title === '商店');
+  const oldCategory = nodes.filters.children[1];
+  const row = nodes.places.children[0];
+  oldCategory.click();
+  row.click();
+  assert.equal(nodes.target.textContent, '碼頭');
+  show([places[1]], 11);
+  pin.click();
+  oldCategory.click();
+  nodes.go.click();
+  assert.deepEqual(calls.at(-1), ['waypoint',{id:11,index:3}]);
+});
+
 test('pin and list selections share a destination, Escape leaves GPS alone', () => {
   const {nodes,calls,show,key,send} = ui();
   show();
