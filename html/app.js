@@ -114,7 +114,7 @@ function press(button, active) {
 }
 
 function select(place, reveal = false) {
-  if (!view || view.pending || view.closing) return;
+  if (!view || view.pending || view.closing || !view.visible.includes(place)) return;
   if (view.selected && view.selected !== place) {
     press(view.selected.row, false);
     press(view.selected.pin, false);
@@ -232,7 +232,9 @@ function show(data) {
   const filters = new Map();
   for (const category of new Set(['', ...items.map(p => p.category)])) {
     const button = node('button', '', category || '全部');
-    button.addEventListener('click', () => filter(category));
+    button.addEventListener('click', () => {
+      if (view?.filters === filters) filter(category);
+    });
     filters.set(category, button);
   }
   view = {
@@ -318,6 +320,8 @@ window.addEventListener('message', ({data}) => {
 });
 
 function ready(retries = 3) {
+  // Lua reopens the directory on ready. A late retry must not reset a live route.
+  if (view) return;
   post('ready', {}).catch(() => {
     if (retries) setTimeout(() => ready(retries - 1), 500);
   });
